@@ -282,9 +282,17 @@ export function DiscoveryService() {
 	this.LoadCachedDevices = function(){
 		service.log("Loading Cached Devices...");
 
-		for(const [key, value] of this.cache.Entries()){
+		// FORK: copied to an array because the loop can now remove entries.
+		for(const [key, value] of Array.from(this.cache.Entries())){
 			service.log(`Found Cached Device: [${key}: ${JSON.stringify(value)}]`);
-			
+
+			// FORK: entries saved without an id are not real devices. See ResolveId.
+			if(!value?.id || value.id === "Unknown ID"){
+				service.log("Dropping a cached entry that has no id.");
+				this.cache.Remove(key);
+				continue;
+			}
+
 			this.CreateControllerDevice(value);
 			this.checkCachedDevice(value.ip);
 
@@ -366,13 +374,43 @@ export function DiscoveryService() {
 			return;
 		}
 
-		// Only log the find once, but always fall through to CreateControllerDevice so a
-		// cached device whose controller went missing is rebuilt on the next scan.
-		if(!this.cache.Has(value.id)){
-			service.log(`Govee device ${response.msg.data.sku} discovered at ${value.ip}!`);
+		const id = this.ResolveId(value.id, response.msg.data);
+
+		if(id === undefined){
+			service.log(`Ignoring a reply from ${response.msg.data.ip} that cannot be matched to a device.`);
+			return;
 		}
 
-		this.CreateControllerDevice(value);
+		// Only log the find once, but always fall through to CreateControllerDevice so a
+		// cached device whose controller went missing is rebuilt on the next scan.
+		if(!this.cache.Has(id)){
+			service.log(`Govee device ${response.msg.data.sku} discovered at ${response.msg.data.ip}!`);
+		}
+
+		this.CreateControllerDevice(value, id);
+	};
+
+	/** FORK: replies to a direct IP check arrive without an id. They all used to share one controller
+	 * with a blank id, which took on the model and IP of whichever device answered last and could
+	 * drive it a second time. Match them to the device they came from instead. */
+	this.ResolveId = function(id, data){
+		if(id && service.getController(id) !== undefined){
+			return id;
+		}
+
+		const known = Array.from(service.controllers).map(cont => cont.obj);
+		const sameDevice = data.device ? known.find(obj => obj.device === data.device) : undefined;
+
+		if(sameDevice){
+			return sameDevice.id;
+		}
+
+		if(id){
+			return id;
+		}
+
+		// An IP can move between devices, so it is only trusted when there is nothing better.
+		return known.find(obj => obj.ip === data.ip)?.id ?? data.device;
 	};
 
 	this.forceDiscovery = function(value) {
@@ -438,14 +476,14 @@ export function DiscoveryService() {
 
 	};
 
-	this.CreateControllerDevice = function(value){
+	this.CreateControllerDevice = function(value, id = value.id){
 		// Cache entries are keyed by their own id, so going through the cache to find the
 		// controller id is a round trip to the same value. Ask the service directly.
-		const controller = service.getController(value.id);
+		const controller = service.getController(id);
 
 		if(controller === undefined){
-			service.log(`No controller found for ${value.id}, creating one!`);
-			service.addController(new GoveeController(value));
+			service.log(`No controller found for ${id}, creating one!`);
+			service.addController(new GoveeController(value, id));
 		}else{
 			controller.updateWithValue(value);
 		}
@@ -527,8 +565,8 @@ export function DiscoveryService() {
 }
 
 class GoveeController{
-	 constructor(value){
-		this.id = value?.id ?? "Unknown ID";
+	 constructor(value, id = value?.id){
+		this.id = id ?? "Unknown ID";
 		// Discovery responses carry no pairing state, and this constructor persists straight
 		// to the cache below. Without the cache fallback a scan reply that arrives before the
 		// cached devices load rebuilds the controller as unpaired and writes that over the
@@ -598,7 +636,7 @@ class GoveeController{
 	}
 
 	updateWithValue(value){
-		this.id = value.id;
+		// FORK: the id never changes after creation, so it is no longer overwritten here.
 		// Discovery responses carry no pairing state, so only take it when it's actually
 		// present. Assigning it blindly unpaired the device on every scan reply.
 		this.paired = value.paired ?? this.paired;
@@ -613,12 +651,25 @@ class GoveeController{
 		}
 
 		this.ip = response?.ip ?? "Unknown IP";
-		this.device = response.device;
-		this.sku = response?.sku ?? "Unknown Govee SKU";
+		this.device = response.device ?? this.device;
+		const previousSku = this.sku;
+		this.sku = response?.sku ?? this.sku ?? "Unknown Govee SKU";
 		this.bleVersionHard = response?.bleVersionHard ?? "Unknown";
 		this.bleVersionSoft = response?.bleVersionSoft ?? "Unknown";
 		this.wifiVersionHard = response?.wifiVersionHard ?? "Unknown";
 		this.wifiVersionSoft = response?.wifiVersionSoft ?? "Unknown";
+
+		// FORK: a device saved without its model stayed "Unknown Govee SKU" on every start, because
+		// the real model was never written back. Save it so the next start uses the right settings.
+		if(this.sku !== previousSku){
+			this.name = this.sku;
+			this.GoveeInfo = this.GetGoveeDevice(this.sku);
+			this.supportDreamView = this.GoveeInfo.supportDreamView;
+			this.supportRazer = this.GoveeInfo.supportRazer;
+			this.deviceImage = this.GoveeInfo.deviceImage;
+			this.cacheControllerInfo(this);
+			service.log(`${this.id} is a ${this.sku}, not ${previousSku}. Restart SignalRGB to apply it.`);
+		}
 
 		service.updateController(this);
 	}
