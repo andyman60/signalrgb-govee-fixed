@@ -1,11 +1,10 @@
 import udp from "@SignalRGB/udp";
 // Fork of https://gitlab.com/signalrgb/govee at 439d7bf. Local changes are marked FORK.
 export function Name() { return "Govee (Fixed)"; }
-export function Version() { return "1.0.1"; }
+export function Version() { return "1.0.2"; }
 export function Type() { return "network"; }
 export function Publisher() { return "Community fork"; }
 export function Size() { return [22, 1]; }
-export function SubdeviceController() { return true; }
 /* global
 controller:readonly
 discovery: readonly
@@ -35,6 +34,10 @@ const UnknownSkuLedCount = 120;
 /** Channels this device renders through, in the order their colors go on the wire.
  * @type {{name: string, ledCount: number}[]} */
 let channels = [];
+
+/** FORK: LED positions for a light shown as one plain device. Empty when the light uses channels.
+ * @type {number[][]} */
+let ledPositions = [];
 
 /** Protocol used while protocolSelect is left on "Auto". Resolved per device from the
  * library, so a device only ever gets a protocol it's known to support. */
@@ -189,7 +192,7 @@ function fetchDeviceInfoFromTableAndConfigure() {
 		device.setName(`Govee: ${controller.sku}`);
 		// An unrecognised device gets the one protocol every Govee light accepts.
 		autoProtocol = "Static";
-		ConfigureChannels([{ name: `Channel 1`, ledCount: UnknownSkuLedCount }]);
+		ConfigureUnknownDevice();
 
 		return;
 	}
@@ -199,7 +202,13 @@ function fetchDeviceInfoFromTableAndConfigure() {
 	device.setName(`Govee ${GoveeDeviceInfo.sku} - ${GoveeDeviceInfo.name}`);
 	autoProtocol = GetAutoProtocol(GoveeDeviceInfo);
 	device.log(`Auto protocol for ${GoveeDeviceInfo.sku} resolved to ${autoProtocol}.`);
-	ConfigureChannels(GetChannelLayout(GoveeDeviceInfo));
+
+	// FORK: only lights made of several pieces need a controller row with channels under it.
+	if(GoveeDeviceInfo.usesSubDevices){
+		ConfigureChannels(GetChannelLayout(GoveeDeviceInfo));
+	}else{
+		ConfigureSingleDevice(GoveeDeviceInfo.ledCount);
+	}
 }
 
 function GetAutoProtocol(GoveeDeviceInfo){
@@ -243,8 +252,42 @@ function GetChannelLayout(GoveeDeviceInfo){
 	return [{ name: `Channel 1`, ledCount: GoveeDeviceInfo.ledCount }];
 }
 
+/** FORK: show the light as one plain device, rather than as a controller with the light repeated
+ * underneath it. */
+function ConfigureSingleDevice(ledCount){
+	channels = [];
+	device.SetIsSubdeviceController(false);
+
+	// A single color is read from the middle of a small square, so it has something to grab on the
+	// layout. Anything else is a row of LEDs in the order the device chains them.
+	if(ledCount <= 1){
+		ledPositions = [[1, 1]];
+		device.setSize([3, 3]);
+	}else{
+		ledPositions = Array.from({length: ledCount}, (_, index) => [index, 0]);
+		device.setSize([ledCount, 1]);
+	}
+
+	device.setControllableLeds(ledPositions.map((_, index) => `LED ${index + 1}`), ledPositions);
+}
+
+/** FORK: an unrecognised light shows one color, unless a streaming protocol was picked by hand. */
+function ConfigureUnknownDevice(){
+	const isStatic = protocolSelect === "Auto" || protocolSelect === "Static";
+	ConfigureSingleDevice(isStatic ? 1 : UnknownSkuLedCount);
+}
+
+/** Called by SignalRGB when the Protocol setting changes. */
+export function onprotocolSelectChanged(){
+	if(govee !== undefined && !GoveeDeviceLibrary.hasOwnProperty(controller.sku)){
+		ConfigureUnknownDevice();
+	}
+}
+
 function ConfigureChannels(layout){
 	channels = layout;
+	ledPositions = [];
+	device.SetIsSubdeviceController(true);
 
 	let totalLedCount = 0;
 
@@ -828,7 +871,7 @@ class GoveeProtocol {
 
 		if(!loggedFirstFrame){
 			loggedFirstFrame = true;
-			device.log(`Streaming started: ${packet.length} byte frame over ${channels.length} channel(s).`);
+			device.log(`Streaming started: ${packet.length} byte frame over ${channels.length || 1} channel(s).`);
 		}
 
 		// Debug
@@ -856,6 +899,24 @@ class GoveeProtocol {
 		}));
 	}
 
+	/** FORK: colors for a light shown as one plain device. */
+	GetDeviceRGB(overrideColor){
+		const fixedColor = overrideColor || (LightingMode === "Forced" ? forcedColor : undefined);
+
+		if(fixedColor){
+			return device.createColorArray(fixedColor, ledPositions.length, "Inline");
+		}
+
+		const colors = [];
+
+		for(const [x, y] of ledPositions){
+			const color = device.color(x, y);
+			colors.push(color[0], color[1], color[2]);
+		}
+
+		return colors;
+	}
+
 	GetChannelRGB(channelName, overrideColor){
 		const componentChannel = device.channel(channelName);
 		const ChannelLedCount = componentChannel.LedCount();
@@ -879,7 +940,7 @@ class GoveeProtocol {
 	}
 
 	SendRGB(overrideColor) {
-		let RGBData = [];
+		let RGBData = channels.length === 0 ? this.GetDeviceRGB(overrideColor) : [];
 		let packet  = [];
 
 		// Segments go on the wire in channel order, matching how the device chains them.

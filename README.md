@@ -10,6 +10,8 @@ affiliated with SignalRGB or Govee.
   copies send it different colors. This fix is the maintainers' own (`81f539f`), not yet merged.
 - **No blank-ID card.** Replies without an ID are matched to the light they came from.
 - **Models are remembered.** Lights saved as "Unknown Govee SKU" get their real model back after a restart.
+- **One row per light.** A light is no longer listed as a controller with itself underneath. Lights
+  made of several pieces still are, so each piece can be placed separately.
 
 ## Install
 

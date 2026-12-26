@@ -73,12 +73,45 @@ u = await start({});
 u.d.forceDiscovery(reply(A, false)); u.d.Discovered(reply(A, true));
 check('1b manual IP check then scan gives one entry', u.list.length, 1);
 
+// ---- One row per light
+{
+	const calls = {};
+	const record = name => (...args) => { (calls[name] ??= []).push(args); };
+	const chan = {LedCount: () => 2, SetLedLimit() {}, shouldPulseColors: () => false, getColors: () => new Array(6).fill(7)};
+	const render = (sku, supportDreamView, settings = {}) => {
+		for (const k of Object.keys(calls)) delete calls[k];
+		Object.assign(globalThis, {
+			controller: {sku, ip: A.ip, deviceImage: '', supportDreamView}, base64: {Encode: p => Array.from(p)},
+			device: {log() {}, addFeature() {}, setName() {}, setImageFromUrl() {}, SetLedLimit() {}, pause() {}, channel: () => chan,
+				addChannel: record('addChannel'), SetIsSubdeviceController: record('isController'), setSize: record('size'),
+				setControllableLeds: record('leds'), color: (x, y) => [x, y, 5],
+				createColorArray: (c, count) => Array.from({length: count}, () => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))).flat()},
+			LightingMode: 'Canvas', forcedColor: '#010203', protocolSelect: 'Auto', blendSegments: 'Auto'
+		}, settings);
+		t.mod.Initialize(); sent.length = 0; t.mod.Render();
+		return sent.filter(m => m.cmd === 'colorwc' || (m.cmd === 'razer' && Array.isArray(m.data.pt))).at(-1);
+	};
+	let m = render('H1370', false);
+	check('3 one-color light is a plain device', [calls.isController, calls.addChannel, calls.size], [[[false]], undefined, [[[3, 3]]]]);
+	check('3 one-color light sends its canvas color', m.data.color, {r: 1, g: 1, b: 5});
+	m = render('H6076', true);
+	check('3 multi-color light is a plain device', [calls.isController, calls.addChannel, calls.size, calls.leds[0][0].length, calls.leds[0][1].length], [[[false]], undefined, [[[68, 1]]], 68, 68]);
+	check('3 multi-color light sends every LED in order', [m.data.pt[5], m.data.pt.slice(6, 12), m.data.pt.length], [68, [0, 0, 5, 1, 0, 5], 6 + 68 * 3 + 1]);
+	m = render('H6076', true, {LightingMode: 'Forced'});
+	check('3 forced color fills the light', [m.data.pt.slice(6, 9), m.data.pt.slice(207, 210)], [[1, 2, 3], [1, 2, 3]]);
+	render('H1370', false); globalThis.protocolSelect = 'Dreamview'; t.mod.onprotocolSelectChanged();
+	check('3 unknown light gets a strip when streaming is chosen', calls.size.at(-1), [[120, 1]]);
+	const multi = [...code.matchAll(/^\t(H\w+): \{([\s\S]*?)^\t\}/gm)].find(x => /usesSubDevices: true/.test(x[2]))[1];
+	render(multi, true);
+	check(`3 light made of pieces (${multi}) keeps its channels`, [calls.isController, calls.addChannel.length > 1, calls.leds], [[[true]], true, undefined]);
+}
+
 // ---- Phase 2
 if (phase === '2') {
 	const channel = {LedCount: () => 24, SetLedLimit() {}, shouldPulseColors: () => false, getColors: () => new Array(72).fill(9)};
 	Object.assign(globalThis, {
 		controller: {sku: A.sku, ip: A.ip, deviceImage: ''}, base64: {Encode: () => 'x'},
-		device: {log() {}, addFeature() {}, setName() {}, setImageFromUrl() {}, addChannel() {}, channel: () => channel, SetLedLimit() {}, pause() {},
+		device: {log() {}, addFeature() {}, setName() {}, setImageFromUrl() {}, addChannel() {}, channel: () => channel, SetLedLimit() {}, pause() {}, SetIsSubdeviceController() {}, setSize() {}, setControllableLeds() {}, color: () => [9, 9, 9],
 			createColorArray: c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))},
 		LightingMode: 'Canvas', forcedColor: '#000000', protocolSelect: 'Auto', blendSegments: 'Auto'
 	});
