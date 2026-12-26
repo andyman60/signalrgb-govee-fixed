@@ -466,6 +466,7 @@ export function DiscoveryService() {
 
 		// Update controller
 		controller.updateWithValue(controller);
+		controller.initialized = true;
 		service.announceController(controller);
 
 		// Update cache
@@ -623,7 +624,9 @@ class GoveeController{
 	}
 
 	update(){
-		if(!this.initialized){
+		// Only announce once the user has linked the device. Announcing an unpaired controller
+		// registers it as a device before Link is pressed, and it ends up conflicting.
+		if(!this.initialized && this.paired){
 			this.initialized = true;
 			service.updateController(this);
 			service.announceController(this);
