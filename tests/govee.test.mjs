@@ -97,7 +97,7 @@ check('1b manual IP check then scan gives one entry', u.list.length, 1);
 	check('3 fan rings stay on the canvas', fan.flat().every(v => v >= 0 && v < 21), true);
 	check('3 fan sends 42 colors without blending', [m.data.pt[4], m.data.pt[5], m.data.pt.slice(6, 9)], [0, 42, [...fan[0], 5]]);
 	m = render('H61F5', false);
-	check('3 strip starts at 50 segments', [calls.size, m.data.pt[5], calls.property[0][0].max], [[[[50, 1]]], 50, '100']);
+	check('3 strip starts at 24 segments', [calls.size, m.data.pt[5], calls.property[0][0].max], [[[[24, 1]]], 24, '100']);
 	globalThis.segmentCount = '80'; t.mod.onsegmentCountChanged(); sent.length = 0; t.mod.Render();
 	check('3 strip length can be changed', [calls.size.at(-1), sent.at(-1).data.pt[5]], [[[80, 1]], 80]);
 	m = render('H61F5', false);

@@ -277,7 +277,7 @@ function ConfigureSingleDevice(ledCount, layout){
 
 /** FORK: for lights sold or cut to different lengths, and for unrecognised ones. */
 function ConfigureVariableDevice(defaultCount, maxCount){
-	device.addProperty({property: "segmentCount", group: "settings", label: "Segment Count", description: "How many separately colored segments this light has. Lower it if part of an effect is missing from the end, raise it if the end of the light stays dark.", type: "number", min: "1", max: String(maxCount), step: "1", default: String(defaultCount)});
+	device.addProperty({property: "segmentCount", group: "settings", label: "Segment Count", description: "How many separately colored segments this light has. Lower it if the light freezes or part of an effect is missing from the end. Raise it if the end of the light stays dark.", type: "number", min: "1", max: String(maxCount), step: "1", default: String(defaultCount)});
 	variableDefaultCount = defaultCount;
 	ConfigureSingleDevice(GetSegmentCount());
 }
@@ -1875,7 +1875,8 @@ const GoveeDeviceLibrary = {
 		blendSegments: false,
 		layout: {size: [21, 21], positions: [...RingPositions(21, 10, 10), ...RingPositions(21, 10, 5)]}
 	},
-	// FORK: 10 segments per meter. Sold as 5 m, can be extended to 10 m.
+	// FORK: measured on one strip, which takes 24 colors and ignores frames with more. Strips can be
+	// cut or extended, so the count is a setting.
 	H61F5: {
 		name: "Strip Light 2 Pro",
 		deviceImage: "https://assets.signalrgb.com/brands/products/govee_ble/icon@2x.png",
@@ -1883,7 +1884,7 @@ const GoveeDeviceLibrary = {
 		state: 1,
 		supportRazer: true,
 		supportDreamView: true,
-		ledCount: 50,
+		ledCount: 24,
 		hasVariableLedCount: true,
 		maxLedCount: 100
 	},
