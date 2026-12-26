@@ -1,7 +1,7 @@
 import udp from "@SignalRGB/udp";
 // Fork of https://gitlab.com/signalrgb/govee at 439d7bf. Local changes are marked FORK.
 export function Name() { return "Govee (Fixed)"; }
-export function Version() { return "1.0.4"; }
+export function Version() { return "1.0.5"; }
 export function Type() { return "network"; }
 export function Publisher() { return "Community fork"; }
 export function Size() { return [22, 1]; }
@@ -173,6 +173,9 @@ export function Render(){
 	device.pause(10);
 }
 
+/** FORK: how many times the shutdown color is sent. */
+const ShutdownRepeats = 5;
+
 export function Shutdown(SystemSuspending){
 	// Shutdown runs on paths where Initialize never completed -- a device that failed to come up,
 	// or a reload racing teardown -- so govee can be undefined here. Throwing in Shutdown is
@@ -184,9 +187,8 @@ export function Shutdown(SystemSuspending){
 
 	// Hand control back to the device first. Anything streamed at it before this point is
 	// discarded along with the stream, which is why the shutdown color never stuck.
-	govee.SetStreamingMode(false);
-
 	if(TurnOffOnShutdown){
+		govee.SetStreamingMode(false);
 		govee.setDeviceState(false);
 
 		return;
@@ -198,11 +200,17 @@ export function Shutdown(SystemSuspending){
 	// render-loop pause, which has no business running while the device is being torn down.
 	//
 	// FORK: SystemSuspending appears to be true during a real PC shutdown too, so always sending
-	// black for it meant the shutdown color only applied when quitting the app. Sent three times
-	// because it is unacknowledged UDP and there is no later chance to correct a lost packet.
+	// black for it meant the shutdown color only applied when quitting the app.
+	//
+	// The whole sequence is repeated, spread over about half a second. It is unacknowledged UDP with
+	// no later chance to correct it, and a light that misses the end of the stream ignores every
+	// color after it. Repeating only the color left that one packet as a single point of failure.
 	const black = SystemSuspending && sleepMode === "Black";
 
-	for(let i = 0; i < 3; i++){
+	for(let i = 0; i < ShutdownRepeats; i++){
+		govee.SetStreamingMode(false);
+		device.pause(30);
+
 		if(black){
 			govee.SendStaticColor([0, 0, 0]);
 		}else if(shutdownMode === "Color"){
@@ -210,6 +218,8 @@ export function Shutdown(SystemSuspending){
 		}else{
 			govee.SendWhite(Number(shutdownKelvin) || 3200);
 		}
+
+		device.pause(80);
 	}
 }
 

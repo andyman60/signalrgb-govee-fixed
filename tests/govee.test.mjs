@@ -126,15 +126,25 @@ if (phase === '2') {
 			createColorArray: c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))},
 		LightingMode: 'Canvas', forcedColor: '#000000', protocolSelect: 'Auto', blendSegments: 'Auto'
 	});
+	const OFF = {cmd: 'razer', data: {pt: 'uwABsQAL'}};
+	let paused = 0;
+	device.pause = ms => { paused += ms; };
 	const WHITE = {color: {r: 0, g: 0, b: 0}, colorTemInKelvin: 3200};
 	const rgb = (r, g, b) => ({color: {r, g, b}, colorTemInKelvin: 0});
 	const down = (suspending, settings = {}) => {
 		Object.assign(globalThis, {shutdownColor: '#ff8800', TurnOffOnShutdown: false, shutdownMode: 'White', shutdownKelvin: '3200', sleepMode: 'Same as On Shutdown'}, settings);
-		t.mod.Initialize(); sent.length = 0; t.mod.Shutdown(suspending);
+		t.mod.Initialize(); sent.length = 0; paused = 0; t.mod.Shutdown(suspending);
 		return [sent[0].cmd, ...sent.slice(1).map(m => m.cmd === 'colorwc' ? m.data : m)];
 	};
-	check('2 quitting leaves white', down(false), ['razer', WHITE, WHITE, WHITE]);
-	check('2 PC shutdown leaves white', down(true), ['razer', WHITE, WHITE, WHITE]);
+	// A light ignores colorwc while it is streaming, and keeps the last one it accepted.
+	const lightAfter = messages => messages.reduce((l, m) => m.cmd === 'razer' ? {...l, streaming: m.data.pt !== OFF.data.pt} : l.streaming ? l : {...l, shows: m.data}, {streaming: true, shows: 'effect'});
+	for (const [name, suspending] of [['quitting', false], ['PC shutdown', true]]) {
+		down(suspending);
+		check(`2 ${name} leaves white`, lightAfter(sent), {streaming: false, shows: WHITE});
+		const all = [...sent];
+		check(`2 ${name} survives any two lost messages`, all.every((_, a) => all.every((_, b) => JSON.stringify(lightAfter(all.filter((_, i) => i !== a && i !== b))) === JSON.stringify({streaming: false, shows: WHITE}))), true);
+		check(`2 ${name} takes under a second`, paused < 1000, true);
+	}
 	check('2 white temperature can be changed', down(false, {shutdownKelvin: '5000'})[1].colorTemInKelvin, 5000);
 	check('2 white defaults to 3200 K', [t.mod.ControllableParameters().find(p => p.property === 'shutdownKelvin').default, down(false, {shutdownKelvin: undefined})[1].colorTemInKelvin], ['3200', 3200]);
 	check('2 Black applies to sleep/shutdown only', [down(true, {sleepMode: 'Black'})[1], down(false, {sleepMode: 'Black'})[1]], [rgb(0, 0, 0), WHITE]);
