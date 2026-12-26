@@ -16,6 +16,7 @@ affiliated with SignalRGB or Govee.
   outer ring is the light facing the room, the inner ring is the glow on the ceiling. The
   strip has a Segment Count setting (24 to start), as do other variable-length and unknown lights.
 - **H6076 floor lamp corrected.** It has 14 segments, not 68, so effects now cover the whole lamp.
+  Rotate it 90 degrees clockwise on the layout to stand it up.
 
 ## Install
 
