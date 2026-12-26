@@ -1,7 +1,7 @@
 import udp from "@SignalRGB/udp";
 // Fork of https://gitlab.com/signalrgb/govee at 439d7bf. Local changes are marked FORK.
 export function Name() { return "Govee (Fixed)"; }
-export function Version() { return "1.0.2"; }
+export function Version() { return "1.0.3"; }
 export function Type() { return "network"; }
 export function Publisher() { return "Community fork"; }
 export function Size() { return [22, 1]; }
@@ -14,6 +14,7 @@ forcedColor:readonly
 TurnOffOnShutdown:readonly
 protocolSelect:readonly
 blendSegments:readonly
+segmentCount:readonly
 */
 export function ControllableParameters() {
 	return [
@@ -38,6 +39,12 @@ let channels = [];
 /** FORK: LED positions for a light shown as one plain device. Empty when the light uses channels.
  * @type {number[][]} */
 let ledPositions = [];
+
+/** FORK: segment count to use until the user changes it. 0 when the light has a fixed count. */
+let variableDefaultCount = 0;
+
+/** Most segments offered for a light that isn't in the library. */
+const MaxSegmentCount = 255;
 
 /** Protocol used while protocolSelect is left on "Auto". Resolved per device from the
  * library, so a device only ever gets a protocol it's known to support. */
@@ -187,12 +194,14 @@ export function Shutdown(SystemSuspending){
 }
 
 function fetchDeviceInfoFromTableAndConfigure() {
+	variableDefaultCount = 0;
+
 	if(!GoveeDeviceLibrary.hasOwnProperty(controller.sku)){
 		device.log(`SKU (${controller.sku}) not found on the library, using ${UnknownSkuLedCount} LEDs!`);
 		device.setName(`Govee: ${controller.sku}`);
 		// An unrecognised device gets the one protocol every Govee light accepts.
 		autoProtocol = "Static";
-		ConfigureUnknownDevice();
+		ConfigureVariableDevice(UnknownSkuLedCount, MaxSegmentCount);
 
 		return;
 	}
@@ -206,8 +215,10 @@ function fetchDeviceInfoFromTableAndConfigure() {
 	// FORK: only lights made of several pieces need a controller row with channels under it.
 	if(GoveeDeviceInfo.usesSubDevices){
 		ConfigureChannels(GetChannelLayout(GoveeDeviceInfo));
+	}else if(GoveeDeviceInfo.hasVariableLedCount){
+		ConfigureVariableDevice(GoveeDeviceInfo.ledCount, GoveeDeviceInfo.maxLedCount ?? MaxSegmentCount);
 	}else{
-		ConfigureSingleDevice(GoveeDeviceInfo.ledCount);
+		ConfigureSingleDevice(GoveeDeviceInfo.ledCount, GoveeDeviceInfo.layout);
 	}
 }
 
@@ -253,34 +264,34 @@ function GetChannelLayout(GoveeDeviceInfo){
 }
 
 /** FORK: show the light as one plain device, rather than as a controller with the light repeated
- * underneath it. */
-function ConfigureSingleDevice(ledCount){
+ * underneath it. Without a layout of its own, a light is a row of LEDs in the order it chains them.
+ * @param {{size: number[], positions: number[][]}} [layout] */
+function ConfigureSingleDevice(ledCount, layout){
 	channels = [];
+	ledPositions = layout?.positions ?? Array.from({length: ledCount}, (_, index) => [index, 0]);
+
 	device.SetIsSubdeviceController(false);
-
-	// A single color is read from the middle of a small square, so it has something to grab on the
-	// layout. Anything else is a row of LEDs in the order the device chains them.
-	if(ledCount <= 1){
-		ledPositions = [[1, 1]];
-		device.setSize([3, 3]);
-	}else{
-		ledPositions = Array.from({length: ledCount}, (_, index) => [index, 0]);
-		device.setSize([ledCount, 1]);
-	}
-
+	device.setSize(layout?.size ?? [ledCount, 1]);
 	device.setControllableLeds(ledPositions.map((_, index) => `LED ${index + 1}`), ledPositions);
 }
 
-/** FORK: an unrecognised light shows one color, unless a streaming protocol was picked by hand. */
-function ConfigureUnknownDevice(){
-	const isStatic = protocolSelect === "Auto" || protocolSelect === "Static";
-	ConfigureSingleDevice(isStatic ? 1 : UnknownSkuLedCount);
+/** FORK: for lights sold or cut to different lengths, and for unrecognised ones. */
+function ConfigureVariableDevice(defaultCount, maxCount){
+	device.addProperty({property: "segmentCount", group: "settings", label: "Segment Count", description: "How many separately colored segments this light has. Lower it if part of an effect is missing from the end, raise it if the end of the light stays dark.", type: "number", min: "1", max: String(maxCount), step: "1", default: String(defaultCount)});
+	variableDefaultCount = defaultCount;
+	ConfigureSingleDevice(GetSegmentCount());
 }
 
-/** Called by SignalRGB when the Protocol setting changes. */
-export function onprotocolSelectChanged(){
-	if(govee !== undefined && !GoveeDeviceLibrary.hasOwnProperty(controller.sku)){
-		ConfigureUnknownDevice();
+function GetSegmentCount(){
+	const count = typeof segmentCount === "undefined" ? NaN : Math.round(Number(segmentCount));
+
+	return count >= 1 ? count : variableDefaultCount;
+}
+
+/** Called by SignalRGB when the Segment Count setting changes. */
+export function onsegmentCountChanged(){
+	if(variableDefaultCount > 0){
+		ConfigureSingleDevice(GetSegmentCount());
 	}
 }
 
@@ -1171,7 +1182,16 @@ class IPCache{
  * crosses the gap between two hanging strands, a seam that exists in the data order and not in
  * the light. */
 // eslint-disable-next-line max-len
-/** @typedef { {name: string, deviceImage: string, sku: string, state: number, supportRazer: boolean, supportDreamView: boolean, ledCount: number, hasVariableLedCount?: boolean, usesSubDevices?: boolean, subdevices?: GoveeSubdevice[], blendSegments?: boolean } } GoveeDevice */
+/** FORK: evenly spaced segments around a circle, clockwise from the top. */
+function RingPositions(count, center, radius){
+	return Array.from({length: count}, (_, index) => {
+		const angle = (index + 0.5) * 2 * Math.PI / count;
+
+		return [Math.round(center + radius * Math.sin(angle)), Math.round(center - radius * Math.cos(angle))];
+	});
+}
+
+/** @typedef { {name: string, deviceImage: string, sku: string, state: number, supportRazer: boolean, supportDreamView: boolean, ledCount: number, hasVariableLedCount?: boolean, maxLedCount?: number, layout?: {size: number[], positions: number[][]}, usesSubDevices?: boolean, subdevices?: GoveeSubdevice[], blendSegments?: boolean } } GoveeDevice */
 /** @type {Object.<string, GoveeDevice>} */
 const GoveeDeviceLibrary = {
 	H6061: {
@@ -1837,6 +1857,32 @@ const GoveeDeviceLibrary = {
 		supportRazer: true,
 		supportDreamView: true,
 		ledCount: 45
+	},
+	// FORK: a ring lit along its top and bottom edges, seven segments each. Drawn as two rings, one
+	// inside the other, the way the Govee app does, so the two edges can show different colors.
+	// Which edge comes first and where each ring starts still needs checking on the device.
+	H1370: {
+		name: "Ceiling Fan with Lights",
+		deviceImage: "https://assets.signalrgb.com/brands/products/govee_ble/icon@2x.png",
+		sku: "H1370",
+		state: 1,
+		supportRazer: true,
+		supportDreamView: true,
+		ledCount: 14,
+		blendSegments: false,
+		layout: {size: [15, 15], positions: [...RingPositions(7, 7, 7), ...RingPositions(7, 7, 3.5)]}
+	},
+	// FORK: 10 segments per meter. Sold as 5 m, can be extended to 10 m.
+	H61F5: {
+		name: "Strip Light 2 Pro",
+		deviceImage: "https://assets.signalrgb.com/brands/products/govee_ble/icon@2x.png",
+		sku: "H61F5",
+		state: 1,
+		supportRazer: true,
+		supportDreamView: true,
+		ledCount: 50,
+		hasVariableLedCount: true,
+		maxLedCount: 100
 	},
 	H60A1: {
 		name: "Smart Ceiling Light",
