@@ -1858,9 +1858,12 @@ const GoveeDeviceLibrary = {
 		supportDreamView: true,
 		ledCount: 45
 	},
-	// FORK: a ring lit along its top and bottom edges, seven segments each. Drawn as two rings, one
-	// inside the other, the way the Govee app does, so the two edges can show different colors.
-	// Which edge comes first and where each ring starts still needs checking on the device.
+	// FORK: a ring lit along its bottom and top edges, 21 LEDs each. Drawn as two rings, one inside
+	// the other, the way the Govee app does, so the two edges can show different colors. The outer
+	// ring is the light facing the room and the inner ring is the glow on the ceiling.
+	// Checked on the device: the room side comes first, and both run clockwise seen from below. The
+	// app only offers 14 segments, but 42 colors land one per LED. Other counts are spread unevenly
+	// unless they divide into 42, and frames of 56 or more are ignored.
 	H1370: {
 		name: "Ceiling Fan with Lights",
 		deviceImage: "https://assets.signalrgb.com/brands/products/govee_ble/icon@2x.png",
@@ -1868,9 +1871,9 @@ const GoveeDeviceLibrary = {
 		state: 1,
 		supportRazer: true,
 		supportDreamView: true,
-		ledCount: 14,
+		ledCount: 42,
 		blendSegments: false,
-		layout: {size: [15, 15], positions: [...RingPositions(7, 7, 7), ...RingPositions(7, 7, 3.5)]}
+		layout: {size: [21, 21], positions: [...RingPositions(21, 10, 10), ...RingPositions(21, 10, 5)]}
 	},
 	// FORK: 10 segments per meter. Sold as 5 m, can be extended to 10 m.
 	H61F5: {

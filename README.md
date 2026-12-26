@@ -12,7 +12,8 @@ affiliated with SignalRGB or Govee.
 - **Models are remembered.** Lights saved as "Unknown Govee SKU" get their real model back after a restart.
 - **One row per light.** A light is no longer listed as a controller with itself underneath. Lights
   made of several pieces still are, so each piece can be placed separately.
-- **H1370 ceiling fan and H61F5 strip added.** The fan is laid out as two rings of seven segments. The
+- **H1370 ceiling fan and H61F5 strip added.** The fan is laid out as two rings of 21 LEDs: the
+  outer ring is the light facing the room, the inner ring is the glow on the ceiling. The
   strip has a Segment Count setting (10 per meter), as do other variable-length and unknown lights.
 
 ## Install
