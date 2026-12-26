@@ -1,0 +1,101 @@
+// Usage: node tests/govee.test.mjs GoveeFixed.js [1|2]    (2 also runs the phase 1 checks)
+// Loads the add-on against stubbed SignalRGB globals. No network, no lights needed.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const [file, phase = '2'] = process.argv.slice(2);
+const sent = [];
+globalThis.__udp = {createSocket: () => ({
+	BoundState: 1, state: 1, on() {}, bind() {}, connect() {}, write() {}, disconnect() {}, close() {},
+	send(m) { sent.push(JSON.parse(m).msg); return 1; }, address: () => ({port: 1}), remoteAddress: () => ''
+})};
+const tmp = path.join(os.tmpdir(), `govee_${process.pid}.mjs`);
+const IMPORT = 'import udp from "@SignalRGB/udp";';
+const code = fs.readFileSync(file, 'utf8');
+if (!code.includes(IMPORT)) throw new Error('udp import line not found');
+fs.writeFileSync(tmp, code.replace(IMPORT, 'const udp = globalThis.__udp;'));
+
+let failed = 0, n = 0;
+const check = (name, got, want) => {
+	const ok = JSON.stringify(got) === JSON.stringify(want);
+	if (!ok) failed++;
+	console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `\n      got  ${JSON.stringify(got)}\n      want ${JSON.stringify(want)}`}`);
+};
+
+async function start(store) {
+	const started = [], list = [];
+	globalThis.service = {
+		log() {}, broadcast() {}, updateController() {}, suppressController() {}, controllers: list,
+		getController: id => list.find(c => c.obj.id === id)?.obj,
+		addController: obj => list.push({id: obj.id, obj}),
+		removeController: obj => { const i = list.findIndex(c => c.obj === obj); if (i >= 0) list.splice(i, 1); },
+		announceController: obj => started.push(obj.id),
+		getSetting: (a, b) => store[a + b], saveSetting: (a, b, v) => { store[a + b] = v; }, removeSetting: (a, b) => { delete store[a + b]; }
+	};
+	const mod = await import(`${pathToFileURL(tmp)}?${n++}`);
+	const d = globalThis.discovery = new mod.DiscoveryService();
+	d.Update();
+	return {mod, d, started, list, store};
+}
+
+const A = {id: 'aa:aa:aa:aa:aa:01', ip: '192.0.2.1', sku: 'H1370', device: 'DEV1'};
+const B = {id: 'aa:aa:aa:aa:aa:02', ip: '192.0.2.2', sku: 'H6076', device: 'DEV2'};
+const info = {name: 'Unknown', supportDreamView: false, supportRazer: false, deviceImage: ''};
+const saved = l => [l.id, {id: l.id, paired: true, ip: l.ip, name: 'Unknown Govee SKU', sku: 'Unknown Govee SKU', GoveeInfo: info}];
+const cache = (...entries) => ({ipCachecache: JSON.stringify(entries)});
+const reply = (l, withId) => ({id: withId ? l.id : undefined, ip: l.ip, response: JSON.stringify({msg: {cmd: 'scan', data: {ip: l.ip, sku: l.sku, device: l.device}}})});
+
+// ---- Phase 1
+let t = await start(cache(saved(A), saved(B)));
+check('1a saved lights start once', t.started, [A.id, B.id]);
+
+let u = await start({});
+u.d.Discovered(reply(A, true)); u.d.Update();
+check('1a new light does not start before Link', u.started, []);
+u.d.link(u.list[0].obj); u.d.Update();
+check('1a new light starts once after Link', u.started, [A.id]);
+u.d.unlink(u.list[0].obj);
+u = await start(u.store);
+check('1a unlinked light stays off after restart', u.started, []);
+
+t = await start(cache(saved(A), saved(B)));
+for (const l of [A, B]) t.d.forceDiscovery(reply(l, false));
+for (const l of [A, B]) t.d.Discovered(reply(l, true));
+t.d.Update();
+check('1b replies without an id add no extra entries', t.list.map(c => c.obj.id), [A.id, B.id]);
+t = await start(t.store);
+check('1b real models are remembered after restart', t.list.map(c => c.obj.sku), ['H1370', 'H6076']);
+u = await start(cache(saved(A), [null, {ip: B.ip, sku: B.sku, GoveeInfo: info}]));
+check('1b saved entries without an id are dropped', u.list.map(c => c.obj.id), [A.id]);
+u = await start({});
+u.d.forceDiscovery(reply(A, false)); u.d.Discovered(reply(A, true));
+check('1b manual IP check then scan gives one entry', u.list.length, 1);
+
+// ---- Phase 2
+if (phase === '2') {
+	const channel = {LedCount: () => 24, SetLedLimit() {}, shouldPulseColors: () => false, getColors: () => new Array(72).fill(9)};
+	Object.assign(globalThis, {
+		controller: {sku: A.sku, ip: A.ip, deviceImage: ''}, base64: {Encode: () => 'x'},
+		device: {log() {}, addFeature() {}, setName() {}, setImageFromUrl() {}, addChannel() {}, channel: () => channel, SetLedLimit() {}, pause() {},
+			createColorArray: c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))},
+		LightingMode: 'Canvas', forcedColor: '#000000', protocolSelect: 'Auto', blendSegments: 'Auto'
+	});
+	const WHITE = {color: {r: 0, g: 0, b: 0}, colorTemInKelvin: 4000};
+	const rgb = (r, g, b) => ({color: {r, g, b}, colorTemInKelvin: 0});
+	const down = (suspending, settings = {}) => {
+		Object.assign(globalThis, {shutdownColor: '#ff8800', TurnOffOnShutdown: false, shutdownMode: 'White', shutdownKelvin: '4000', sleepMode: 'Same as On Shutdown'}, settings);
+		t.mod.Initialize(); sent.length = 0; t.mod.Shutdown(suspending);
+		return [sent[0].cmd, ...sent.slice(1).map(m => m.cmd === 'colorwc' ? m.data : m)];
+	};
+	check('2 quitting leaves white', down(false), ['razer', WHITE, WHITE, WHITE]);
+	check('2 PC shutdown leaves white', down(true), ['razer', WHITE, WHITE, WHITE]);
+	check('2 Black applies to sleep/shutdown only', [down(true, {sleepMode: 'Black'})[1], down(false, {sleepMode: 'Black'})[1]], [rgb(0, 0, 0), WHITE]);
+	check('2 Color uses Shutdown Color', down(true, {shutdownMode: 'Color'})[1], rgb(255, 136, 0));
+	check('2 turn-off setting still turns off', down(false, {TurnOffOnShutdown: true})[1], {cmd: 'turn', data: {value: 0}});
+}
+
+fs.unlinkSync(tmp);
+console.log(failed ? `\n${failed} failed` : '\nAll passed');
+process.exit(failed ? 1 : 0);

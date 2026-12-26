@@ -1,17 +1,32 @@
-# Govee
+# Govee (Fixed) for SignalRGB
 
-[![Add To Installation](https://marketplace.signalrgb.com/resources/add-extension-256.png 'Add to My SignalRGB Installation')](signalrgb://addon/install?url=https://gitlab.com/signalrgb/Govee)
+An unofficial fork of SignalRGB's own Govee add-on, https://gitlab.com/signalrgb/govee, based on
+`main` at `439d7bf`. The original work is by the SignalRGB / WhirlwindFX team. This fork is not
+affiliated with SignalRGB or Govee.
 
-## Getting started
-This is a simple SignalRGB Addon to add support for Govee Wifi Devices to SignalRGB.
+## What's different
 
-## Known Issues
-- Devices that do not support Lan Control do not work.
+- **Each light starts once.** On `main` as of `439d7bf`, every linked light is started twice, so two
+  copies send it different colors. This fix is the maintainers' own (`81f539f`), not yet merged.
+- **No blank-ID card.** Replies without an ID are matched to the light they came from.
+- **Models are remembered.** Lights saved as "Unknown Govee SKU" get their real model back after a restart.
+
+## Install
+
+1. In SignalRGB, turn off the original Govee add-on. Both would control the same lights.
+2. Add this repository's URL as an add-on, then restart SignalRGB.
+3. Open the Govee (Fixed) page and click Link on each light.
+
+LAN Control must be on for each light in the Govee Home app.
+
+## Known issues
+
+- Devices that do not support LAN Control do not work.
 - Scanning for devices may take a very long time.
-- Devices that do not support Razer Chroma will show up as a single zone.
+- Devices that do not support Razer Chroma show up as a single zone.
 
-## Installation
-Click the button above and allow signalrgb to install this extension when prompted.
+## Test status
 
-## Support
-Feel free to open issues here, or join the SignalRGB Testing Server and post an issue there https://discord.com/invite/J5dwtcNhqC.
+Tested against simulated lights, not real hardware. To run the tests:
+
+    node tests/govee.test.mjs GoveeFixed.js 1

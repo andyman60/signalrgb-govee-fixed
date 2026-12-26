@@ -1,8 +1,9 @@
 import udp from "@SignalRGB/udp";
-export function Name() { return "Govee"; }
-export function Version() { return "1.0.0"; }
+// Fork of https://gitlab.com/signalrgb/govee at 439d7bf. Local changes are marked FORK.
+export function Name() { return "Govee (Fixed)"; }
+export function Version() { return "1.0.1"; }
 export function Type() { return "network"; }
-export function Publisher() { return "WhirlwindFX"; }
+export function Publisher() { return "Community fork"; }
 export function Size() { return [22, 1]; }
 export function SubdeviceController() { return true; }
 /* global
