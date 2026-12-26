@@ -126,15 +126,17 @@ if (phase === '2') {
 			createColorArray: c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))},
 		LightingMode: 'Canvas', forcedColor: '#000000', protocolSelect: 'Auto', blendSegments: 'Auto'
 	});
-	const WHITE = {color: {r: 0, g: 0, b: 0}, colorTemInKelvin: 4000};
+	const WHITE = {color: {r: 0, g: 0, b: 0}, colorTemInKelvin: 3200};
 	const rgb = (r, g, b) => ({color: {r, g, b}, colorTemInKelvin: 0});
 	const down = (suspending, settings = {}) => {
-		Object.assign(globalThis, {shutdownColor: '#ff8800', TurnOffOnShutdown: false, shutdownMode: 'White', shutdownKelvin: '4000', sleepMode: 'Same as On Shutdown'}, settings);
+		Object.assign(globalThis, {shutdownColor: '#ff8800', TurnOffOnShutdown: false, shutdownMode: 'White', shutdownKelvin: '3200', sleepMode: 'Same as On Shutdown'}, settings);
 		t.mod.Initialize(); sent.length = 0; t.mod.Shutdown(suspending);
 		return [sent[0].cmd, ...sent.slice(1).map(m => m.cmd === 'colorwc' ? m.data : m)];
 	};
 	check('2 quitting leaves white', down(false), ['razer', WHITE, WHITE, WHITE]);
 	check('2 PC shutdown leaves white', down(true), ['razer', WHITE, WHITE, WHITE]);
+	check('2 white temperature can be changed', down(false, {shutdownKelvin: '5000'})[1].colorTemInKelvin, 5000);
+	check('2 white defaults to 3200 K', [t.mod.ControllableParameters().find(p => p.property === 'shutdownKelvin').default, down(false, {shutdownKelvin: undefined})[1].colorTemInKelvin], ['3200', 3200]);
 	check('2 Black applies to sleep/shutdown only', [down(true, {sleepMode: 'Black'})[1], down(false, {sleepMode: 'Black'})[1]], [rgb(0, 0, 0), WHITE]);
 	check('2 Color uses Shutdown Color', down(true, {shutdownMode: 'Color'})[1], rgb(255, 136, 0));
 	check('2 turn-off setting still turns off', down(false, {TurnOffOnShutdown: true})[1], {cmd: 'turn', data: {value: 0}});

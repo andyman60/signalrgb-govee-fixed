@@ -23,7 +23,7 @@ export function ControllableParameters() {
 	return [
 		// FORK: shutdownMode, shutdownKelvin and sleepMode are new.
 		{property:"shutdownMode", group:"lighting", label:"On Shutdown", description: "What the light is left showing when SignalRGB or the PC shuts down. White uses the temperature below, Color uses Shutdown Color", type:"combobox", values:["White", "Color"], default:"White"},
-		{property:"shutdownKelvin", group:"lighting", label:"Shutdown White (Kelvin)", description: "Lower is warmer. Only used when On Shutdown is White", type:"number", min:"2000", max:"9000", step:"100", default:"4000"},
+		{property:"shutdownKelvin", group:"lighting", label:"Shutdown White (Kelvin)", description: "Lower is warmer. Only used when On Shutdown is White", type:"number", min:"2000", max:"9000", step:"100", default:"3200"},
 		{property:"sleepMode", group:"lighting", label:"On Sleep or PC Shutdown", description: "SignalRGB reports sleep and PC shutdown the same way, so this covers both", type:"combobox", values:["Same as On Shutdown", "Black"], default:"Same as On Shutdown"},
 		{property:"shutdownColor", group:"lighting", label:"Shutdown Color", description: "This color is applied to the device when the System, or SignalRGB is shutting down", min:"0", max:"360", type:"color", default:"#000000"},
 		{property:"LightingMode", group:"lighting", label:"Lighting Mode", description: "Determines where the device's RGB comes from. Canvas will pull from the active Effect, while Forced will override it to a specific color", type:"combobox", values:["Canvas", "Forced"], default:"Canvas"},
@@ -208,7 +208,7 @@ export function Shutdown(SystemSuspending){
 		}else if(shutdownMode === "Color"){
 			govee.SendStaticColor(device.createColorArray(shutdownColor, 1, "Inline"));
 		}else{
-			govee.SendWhite(Number(shutdownKelvin) || 4000);
+			govee.SendWhite(Number(shutdownKelvin) || 3200);
 		}
 	}
 }
