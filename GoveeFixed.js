@@ -1,13 +1,16 @@
 import udp from "@SignalRGB/udp";
 // Fork of https://gitlab.com/signalrgb/govee at 439d7bf. Local changes are marked FORK.
 export function Name() { return "Govee (Fixed)"; }
-export function Version() { return "1.0.3"; }
+export function Version() { return "1.0.4"; }
 export function Type() { return "network"; }
 export function Publisher() { return "Community fork"; }
 export function Size() { return [22, 1]; }
 /* global
 controller:readonly
 discovery: readonly
+shutdownMode:readonly
+shutdownKelvin:readonly
+sleepMode:readonly
 shutdownColor:readonly
 LightingMode:readonly
 forcedColor:readonly
@@ -18,6 +21,10 @@ segmentCount:readonly
 */
 export function ControllableParameters() {
 	return [
+		// FORK: shutdownMode, shutdownKelvin and sleepMode are new.
+		{property:"shutdownMode", group:"lighting", label:"On Shutdown", description: "What the light is left showing when SignalRGB or the PC shuts down. White uses the temperature below, Color uses Shutdown Color", type:"combobox", values:["White", "Color"], default:"White"},
+		{property:"shutdownKelvin", group:"lighting", label:"Shutdown White (Kelvin)", description: "Lower is warmer. Only used when On Shutdown is White", type:"number", min:"2000", max:"9000", step:"100", default:"4000"},
+		{property:"sleepMode", group:"lighting", label:"On Sleep or PC Shutdown", description: "SignalRGB reports sleep and PC shutdown the same way, so this covers both", type:"combobox", values:["Same as On Shutdown", "Black"], default:"Same as On Shutdown"},
 		{property:"shutdownColor", group:"lighting", label:"Shutdown Color", description: "This color is applied to the device when the System, or SignalRGB is shutting down", min:"0", max:"360", type:"color", default:"#000000"},
 		{property:"LightingMode", group:"lighting", label:"Lighting Mode", description: "Determines where the device's RGB comes from. Canvas will pull from the active Effect, while Forced will override it to a specific color", type:"combobox", values:["Canvas", "Forced"], default:"Canvas"},
 		{property:"forcedColor", group:"lighting", label:"Forced Color", description: "The color used when 'Forced' Lighting Mode is enabled", min:"0", max:"360", type:"color", default:"#009bde"},
@@ -189,8 +196,21 @@ export function Shutdown(SystemSuspending){
 	// arrive as objects rather than hex strings, so the conversion goes through
 	// createColorArray like everywhere else. SendStaticColor skips SetStaticColor's
 	// render-loop pause, which has no business running while the device is being torn down.
-	const color = SystemSuspending ? "#000000" : shutdownColor;
-	govee.SendStaticColor(device.createColorArray(color, 1, "Inline"));
+	//
+	// FORK: SystemSuspending appears to be true during a real PC shutdown too, so always sending
+	// black for it meant the shutdown color only applied when quitting the app. Sent three times
+	// because it is unacknowledged UDP and there is no later chance to correct a lost packet.
+	const black = SystemSuspending && sleepMode === "Black";
+
+	for(let i = 0; i < 3; i++){
+		if(black){
+			govee.SendStaticColor([0, 0, 0]);
+		}else if(shutdownMode === "Color"){
+			govee.SendStaticColor(device.createColorArray(shutdownColor, 1, "Inline"));
+		}else{
+			govee.SendWhite(Number(shutdownKelvin) || 4000);
+		}
+	}
 }
 
 function fetchDeviceInfoFromTableAndConfigure() {
@@ -864,6 +884,19 @@ class GoveeProtocol {
 				data: {
 					color: {r: RGBData[0], g: RGBData[1], b: RGBData[2]},
 					colorTemInKelvin: 0
+				}
+			}
+		}));
+	}
+
+	/** FORK: white by color temperature, so the device can use its white LEDs instead of mixing RGB. */
+	SendWhite(kelvin){
+		UDPServer.send(JSON.stringify({
+			msg: {
+				cmd: "colorwc",
+				data: {
+					color: {r: 0, g: 0, b: 0},
+					colorTemInKelvin: kelvin
 				}
 			}
 		}));
