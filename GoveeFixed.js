@@ -1679,6 +1679,8 @@ const GoveeDeviceLibrary = {
 		supportDreamView: false,
 		ledCount: 1
 	},
+	// FORK: was 68. Measured on the device: it shows the first 14 colors and drops the rest, so only
+	// the first fifth of an effect was visible.
 	H6076: {
 		name: "RGBICW Floor Lamp Basic",
 		deviceImage: "https://assets.signalrgb.com/devices/brands/govee/wifi/h6076.png",
@@ -1686,7 +1688,7 @@ const GoveeDeviceLibrary = {
 		state: 1,
 		supportRazer: false,
 		supportDreamView: true,
-		ledCount: 68
+		ledCount: 14
 	},
 	H6079: {
 		name: "RGBICWW Floor Lamp Pro",
