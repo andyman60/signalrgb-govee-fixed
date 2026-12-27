@@ -37,6 +37,8 @@ LAN Control must be on for each light in the Govee Home app.
 
 ## Test status
 
-Tested against simulated lights, not real hardware. To run the tests:
+Tested on three real lights with SignalRGB on Windows 11: an H1370 ceiling fan, an H61F5 strip and an
+H6076 floor lamp. Effects, quitting SignalRGB and a full PC shutdown were all checked, using the default
+white. Other models and settings have only been tested against simulated lights. To run those tests:
 
     node tests/govee.test.mjs GoveeFixed.js 2
