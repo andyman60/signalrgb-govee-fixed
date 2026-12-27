@@ -1,7 +1,7 @@
 import udp from "@SignalRGB/udp";
 // Fork of https://gitlab.com/signalrgb/govee at 439d7bf. Local changes are marked FORK.
 export function Name() { return "Govee (Fixed)"; }
-export function Version() { return "1.0.5"; }
+export function Version() { return "1.0.6"; }
 export function Type() { return "network"; }
 export function Publisher() { return "Community fork"; }
 export function Size() { return [22, 1]; }
@@ -18,6 +18,7 @@ TurnOffOnShutdown:readonly
 protocolSelect:readonly
 blendSegments:readonly
 segmentCount:readonly
+streamReminder:readonly
 */
 export function ControllableParameters() {
 	return [
@@ -31,6 +32,8 @@ export function ControllableParameters() {
 		{property:"TurnOffOnShutdown", group:"settings", label:"Turn off on unlink process", description: "This turns off the device during the unlink/disabling of the device process or shutdown of the app", type:"boolean", default:"false"},
 		{property:"protocolSelect", group:"settings", label:"Protocol", description: "Determines which protocol will be used to control the device. Auto picks the best protocol this device is known to support, and is the right choice unless you're troubleshooting. (Not all protocols works on a device)", type:"combobox", values:["Auto", "Dreamview", "RazerV1", "RazerV2", "Static"], default:"Auto"},
 		{property:"blendSegments", group:"settings", label:"Blend Between Segments", description: "Lets the device fade between the colors we send instead of applying each one to its own segment. Auto follows what the device library says. Softer on a strip, wrong on anything built from separate physical pieces like a curtain, where it blends across a gap that is not there in the light.", type:"combobox", values:["Auto", "On", "Off"], default:"Auto"},
+		// FORK: streamReminder is new. The reminder used to be always on.
+		{property:"streamReminder", group:"settings", label:"Streaming Reminder", description: "Tells the light to start streaming again every 40 seconds. This can make a light blink, so leave it Off unless the light freezes while SignalRGB is running. Changing this setting also restarts streaming once", type:"combobox", values:["Off", "Every 40 seconds"], default:"Off"},
 	];
 }
 
@@ -77,11 +80,14 @@ let loggedMissingProtocol = false;
  * of LEDs rather than several separate pieces. */
 let blendByDefault = true;
 
-/** Stream mode auto-disables in the device after roughly a minute, so it has to be re-asserted.
- * Each assert costs a brief blank on the device, so this is as slow as it can safely be rather
- * than as fast as possible. Timestamp, not a frame count -- a frame count means a different
- * interval on every device. */
+/** FORK: only used when Streaming Reminder is on. Timestamp, not a frame count -- a frame count means
+ * a different interval on every device. */
 const StreamingAssertInterval = 40000;
+
+/** FORK: streaming is started this many times, a second apart, because a lost packet would leave the
+ * light ignoring every frame. */
+const StreamingStartRepeats = 4;
+let streamingStartsLeft = 0;
 let lastStreamingAssert = 0;
 
 export function Initialize(){
@@ -89,6 +95,7 @@ export function Initialize(){
 	renderCount = 0;
 	sawConnectedSocket = false;
 	lastStreamingAssert = 0;
+	streamingStartsLeft = StreamingStartRepeats;
 	device.addFeature("base64");
 
 	device.setName(controller.sku);
@@ -143,34 +150,37 @@ export function Render(){
 	if(!sawConnectedSocket && UDPServer !== undefined && UDPServer.connected){
 		sawConnectedSocket = true;
 		govee.setDeviceState(true);
-		govee.SetStreamingMode(true);
+		lastStreamingAssert = 0;
+		streamingStartsLeft = StreamingStartRepeats;
 	}
 
-	// Stream mode is handed to us by one unacknowledged datagram, so a lost packet leaves the device
-	// ignoring every frame while looking fine from here. Assert it on the opening frames to cover
-	// that.
-	//
-	// It also has to be kept alive. The protocol reference mentions a one minute auto-disable, and
-	// removing the periodic re-assert stranded both bench devices frozen on their last frame, which
-	// is what losing stream mode looks like -- the device holds what it has and ignores us.
-	//
-	// Timed rather than counted. The old version fired every 150 frames, which is five seconds on a
-	// device rendering at 30fps and seventy five on one crawling at 2 -- simultaneously flashing
-	// constantly on fast devices and missing the timeout entirely on slow ones. Wall clock is the
-	// only thing that relates to a firmware timeout.
-	//
-	// Every assert costs a brief blank, so this is a floor and not something to lower casually.
-	const now = Date.now();
-
-	if(now - lastStreamingAssert > StreamingAssertInterval){
-		lastStreamingAssert = now;
-		govee.SetStreamingMode(true);
-	}
+	MaintainStreaming();
 
 	renderCount++;
 
 	govee.SendRGB();
 	device.pause(10);
+}
+
+/** FORK: starts streaming, and repeats that on a timer only if the user asks for it.
+ *
+ * The timer was always on, in case lights leave stream mode after a minute as the protocol reference
+ * says. An H1370, an H61F5 and an H6076 all kept streaming for 90 seconds without it. */
+function MaintainStreaming(){
+	const sinceLast = Date.now() - lastStreamingAssert;
+	const starting = streamingStartsLeft > 0 && sinceLast >= 1000;
+	const reminding = typeof streamReminder !== "undefined" && streamReminder === "Every 40 seconds" && sinceLast > StreamingAssertInterval;
+
+	if(starting || reminding){
+		streamingStartsLeft = Math.max(0, streamingStartsLeft - 1);
+		lastStreamingAssert = Date.now();
+		govee.SetStreamingMode(true);
+	}
+}
+
+/** FORK: also gives a way to recover a light that lost power without restarting SignalRGB. */
+export function onstreamReminderChanged(){
+	streamingStartsLeft = Math.max(1, streamingStartsLeft);
 }
 
 /** FORK: how many times the shutdown color is sent. */

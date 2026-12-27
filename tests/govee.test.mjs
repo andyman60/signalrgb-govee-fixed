@@ -150,6 +150,30 @@ if (phase === '2') {
 	check('2 Black applies to sleep/shutdown only', [down(true, {sleepMode: 'Black'})[1], down(false, {sleepMode: 'Black'})[1]], [rgb(0, 0, 0), WHITE]);
 	check('2 Color uses Shutdown Color', down(true, {shutdownMode: 'Color'})[1], rgb(255, 136, 0));
 	check('2 turn-off setting still turns off', down(false, {TurnOffOnShutdown: true})[1], {cmd: 'turn', data: {value: 0}});
+
+	// ---- Blink every 40 seconds. Runs Render against a fake clock and lists when streaming was started.
+	const starts = (seconds, setting, at = () => {}) => {
+		const realNow = Date.now, times = [];
+		let clock = 1e12;
+		Date.now = () => clock;
+		try {
+			globalThis.streamReminder = setting;
+			t.mod.Initialize(); sent.length = 0;
+			for (let ms = 0; ms <= seconds * 1000; ms += 100, clock += 100) {
+				at(ms); t.mod.Render();
+				if (sent.some(m => m.cmd === 'razer' && m.data.pt === 'uwABsQEK')) times.push(ms / 1000);
+				sent.length = 0;
+			}
+		} finally { Date.now = realNow; }
+		return times;
+	};
+	const late = times => times.filter(s => s > 5);
+	check('4 streaming is not restarted while running', late(starts(600, 'Off')), []);
+	check('4 reminder is off when the setting is missing', late(starts(600, undefined)), []);
+	check('4 streaming start is repeated at startup', starts(10, 'Off').length >= 3, true);
+	check('4 reminder can be turned back on', late(starts(130, 'Every 40 seconds')).length, 3);
+	check('4 reminder defaults to off', t.mod.ControllableParameters().find(p => p.property === 'streamReminder')?.default, 'Off');
+	check('4 changing the setting restarts streaming once', late(starts(60, 'Off', ms => { if (ms === 20000) t.mod.onstreamReminderChanged?.(); })), [20]);
 }
 
 fs.unlinkSync(tmp);
