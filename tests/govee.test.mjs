@@ -170,7 +170,8 @@ if (phase === '2') {
 	const late = times => times.filter(s => s > 5);
 	check('4 streaming is not restarted while running', late(starts(600, 'Off')), []);
 	check('4 reminder is off when the setting is missing', late(starts(600, undefined)), []);
-	check('4 streaming start is repeated at startup', starts(10, 'Off').length >= 3, true);
+	const startup = starts(10, 'Off');
+	check('4 startup only starts streaming in the first moment', [startup.length > 0, startup.filter(s => s > 0.2)], [true, []]);
 	check('4 reminder can be turned back on', late(starts(130, 'Every 40 seconds')).length, 3);
 	check('4 reminder defaults to off', t.mod.ControllableParameters().find(p => p.property === 'streamReminder')?.default, 'Off');
 	check('4 changing the setting restarts streaming once', late(starts(60, 'Off', ms => { if (ms === 20000) t.mod.onstreamReminderChanged?.(); })), [20]);

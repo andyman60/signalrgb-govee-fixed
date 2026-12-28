@@ -1,7 +1,7 @@
 import udp from "@SignalRGB/udp";
 // Fork of https://gitlab.com/signalrgb/govee at 439d7bf. Local changes are marked FORK.
 export function Name() { return "Govee (Fixed)"; }
-export function Version() { return "1.0.6"; }
+export function Version() { return "1.0.7"; }
 export function Type() { return "network"; }
 export function Publisher() { return "Community fork"; }
 export function Size() { return [22, 1]; }
@@ -84,10 +84,9 @@ let blendByDefault = true;
  * a different interval on every device. */
 const StreamingAssertInterval = 40000;
 
-/** FORK: streaming is started this many times, a second apart, because a lost packet would leave the
- * light ignoring every frame. */
-const StreamingStartRepeats = 4;
-let streamingStartsLeft = 0;
+/** FORK: start streaming on the next frame. Don't repeat the start over several seconds, because each
+ * one is a visible blink. */
+let streamingStartDue = false;
 let lastStreamingAssert = 0;
 
 export function Initialize(){
@@ -95,7 +94,7 @@ export function Initialize(){
 	renderCount = 0;
 	sawConnectedSocket = false;
 	lastStreamingAssert = 0;
-	streamingStartsLeft = StreamingStartRepeats;
+	streamingStartDue = true;
 	device.addFeature("base64");
 
 	device.setName(controller.sku);
@@ -150,8 +149,7 @@ export function Render(){
 	if(!sawConnectedSocket && UDPServer !== undefined && UDPServer.connected){
 		sawConnectedSocket = true;
 		govee.setDeviceState(true);
-		lastStreamingAssert = 0;
-		streamingStartsLeft = StreamingStartRepeats;
+		govee.SetStreamingMode(true);
 	}
 
 	MaintainStreaming();
@@ -168,11 +166,10 @@ export function Render(){
  * says. An H1370, an H61F5 and an H6076 all kept streaming for 90 seconds without it. */
 function MaintainStreaming(){
 	const sinceLast = Date.now() - lastStreamingAssert;
-	const starting = streamingStartsLeft > 0 && sinceLast >= 1000;
 	const reminding = typeof streamReminder !== "undefined" && streamReminder === "Every 40 seconds" && sinceLast > StreamingAssertInterval;
 
-	if(starting || reminding){
-		streamingStartsLeft = Math.max(0, streamingStartsLeft - 1);
+	if(streamingStartDue || reminding){
+		streamingStartDue = false;
 		lastStreamingAssert = Date.now();
 		govee.SetStreamingMode(true);
 	}
@@ -180,7 +177,7 @@ function MaintainStreaming(){
 
 /** FORK: also gives a way to recover a light that lost power without restarting SignalRGB. */
 export function onstreamReminderChanged(){
-	streamingStartsLeft = Math.max(1, streamingStartsLeft);
+	streamingStartDue = true;
 }
 
 /** FORK: how many times the shutdown color is sent. */
