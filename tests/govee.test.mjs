@@ -88,7 +88,12 @@ check('1b manual IP check then scan gives one entry', u.list.length, 1);
 				createColorArray: (c, count) => Array.from({length: count}, () => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))).flat()},
 			LightingMode: 'Canvas', forcedColor: '#010203', protocolSelect: 'Auto', blendSegments: 'Auto'
 		}, settings);
-		t.mod.Initialize(); sent.length = 0; t.mod.Render();
+		// Colors only follow once streaming has been started a few times, so run three seconds of frames.
+		const realNow = Date.now;
+		let clock = 1e12;
+		Date.now = () => clock;
+		try { t.mod.Initialize(); sent.length = 0; for (let i = 0; i < 30; i++, clock += 100) t.mod.Render(); }
+		finally { Date.now = realNow; }
 		return sent.filter(m => m.cmd === 'colorwc' || (m.cmd === 'razer' && Array.isArray(m.data.pt))).at(-1);
 	};
 	let m = render('H1370', false);
@@ -170,11 +175,30 @@ if (phase === '2') {
 	const late = times => times.filter(s => s > 5);
 	check('4 streaming is not restarted while running', late(starts(600, 'Off')), []);
 	check('4 reminder is off when the setting is missing', late(starts(600, undefined)), []);
-	const startup = starts(10, 'Off');
-	check('4 startup only starts streaming in the first moment', [startup.length > 0, startup.filter(s => s > 0.2)], [true, []]);
+	// A light that misses everything sent in the first moments, as a desk strip did. A start command that
+	// arrives while the light is already showing an effect is a visible blink.
+	const boot = missedMs => {
+		const realNow = Date.now, light = {streaming: false, showing: false, blinks: 0};
+		let clock = 1e12;
+		Date.now = () => clock;
+		try {
+			globalThis.streamReminder = 'Off';
+			sent.length = 0; t.mod.Initialize();
+			for (let ms = 0; ms <= 10000; ms += 20, clock += 20) {
+				t.mod.Render();
+				for (const m of sent.splice(0)) {
+					if (ms < missedMs || m.cmd !== 'razer') continue;
+					if (m.data.pt === 'uwABsQEK') { if (light.showing) light.blinks++; light.streaming = true; }
+					else if (light.streaming) light.showing = true;
+				}
+			}
+		} finally { Date.now = realNow; }
+		return light;
+	};
+	for (const missed of [0, 500, 1500]) check(`4 light that misses the first ${missed} ms follows without blinking`, boot(missed), {streaming: true, showing: true, blinks: 0});
 	check('4 reminder can be turned back on', late(starts(130, 'Every 40 seconds')).length, 3);
 	check('4 reminder defaults to off', t.mod.ControllableParameters().find(p => p.property === 'streamReminder')?.default, 'Off');
-	check('4 changing the setting restarts streaming once', late(starts(60, 'Off', ms => { if (ms === 20000) t.mod.onstreamReminderChanged?.(); })), [20]);
+	check('4 changing the setting restarts streaming briefly', late(starts(60, 'Off', ms => { if (ms === 20000) t.mod.onstreamReminderChanged?.(); })).every(s => s >= 20 && s <= 22), true);
 }
 
 fs.unlinkSync(tmp);

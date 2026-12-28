@@ -1,7 +1,7 @@
 import udp from "@SignalRGB/udp";
 // Fork of https://gitlab.com/signalrgb/govee at 439d7bf. Local changes are marked FORK.
 export function Name() { return "Govee (Fixed)"; }
-export function Version() { return "1.0.7"; }
+export function Version() { return "1.0.8"; }
 export function Type() { return "network"; }
 export function Publisher() { return "Community fork"; }
 export function Size() { return [22, 1]; }
@@ -33,7 +33,7 @@ export function ControllableParameters() {
 		{property:"protocolSelect", group:"settings", label:"Protocol", description: "Determines which protocol will be used to control the device. Auto picks the best protocol this device is known to support, and is the right choice unless you're troubleshooting. (Not all protocols works on a device)", type:"combobox", values:["Auto", "Dreamview", "RazerV1", "RazerV2", "Static"], default:"Auto"},
 		{property:"blendSegments", group:"settings", label:"Blend Between Segments", description: "Lets the device fade between the colors we send instead of applying each one to its own segment. Auto follows what the device library says. Softer on a strip, wrong on anything built from separate physical pieces like a curtain, where it blends across a gap that is not there in the light.", type:"combobox", values:["Auto", "On", "Off"], default:"Auto"},
 		// FORK: streamReminder is new. The reminder used to be always on.
-		{property:"streamReminder", group:"settings", label:"Streaming Reminder", description: "Tells the light to start streaming again every 40 seconds. This can make a light blink, so leave it Off unless the light freezes while SignalRGB is running. Changing this setting also restarts streaming once", type:"combobox", values:["Off", "Every 40 seconds"], default:"Off"},
+		{property:"streamReminder", group:"settings", label:"Streaming Reminder", description: "Tells the light to start streaming again every 40 seconds. This can make a light blink, so leave it Off unless the light freezes while SignalRGB is running. Changing this setting also restarts streaming", type:"combobox", values:["Off", "Every 40 seconds"], default:"Off"},
 	];
 }
 
@@ -84,9 +84,11 @@ let blendByDefault = true;
  * a different interval on every device. */
 const StreamingAssertInterval = 40000;
 
-/** FORK: start streaming on the next frame. Don't repeat the start over several seconds, because each
- * one is a visible blink. */
-let streamingStartDue = false;
+/** FORK: streaming is started several times, because a light that misses the command ignores every
+ * color. No colors are sent until the last one, because a start in the middle of an effect is a blink. */
+const StreamingStartRepeats = 5;
+const StreamingStartGap = 500;
+let streamingStartsLeft = 0;
 let lastStreamingAssert = 0;
 
 export function Initialize(){
@@ -94,7 +96,7 @@ export function Initialize(){
 	renderCount = 0;
 	sawConnectedSocket = false;
 	lastStreamingAssert = 0;
-	streamingStartDue = true;
+	streamingStartsLeft = StreamingStartRepeats;
 	device.addFeature("base64");
 
 	device.setName(controller.sku);
@@ -149,14 +151,18 @@ export function Render(){
 	if(!sawConnectedSocket && UDPServer !== undefined && UDPServer.connected){
 		sawConnectedSocket = true;
 		govee.setDeviceState(true);
-		govee.SetStreamingMode(true);
+		lastStreamingAssert = 0;
+		streamingStartsLeft = StreamingStartRepeats;
 	}
 
 	MaintainStreaming();
 
 	renderCount++;
 
-	govee.SendRGB();
+	if(streamingStartsLeft === 0){
+		govee.SendRGB();
+	}
+
 	device.pause(10);
 }
 
@@ -167,9 +173,10 @@ export function Render(){
 function MaintainStreaming(){
 	const sinceLast = Date.now() - lastStreamingAssert;
 	const reminding = typeof streamReminder !== "undefined" && streamReminder === "Every 40 seconds" && sinceLast > StreamingAssertInterval;
+	const starting = streamingStartsLeft > 0 && sinceLast >= StreamingStartGap;
 
-	if(streamingStartDue || reminding){
-		streamingStartDue = false;
+	if(starting || reminding){
+		streamingStartsLeft = Math.max(0, streamingStartsLeft - 1);
 		lastStreamingAssert = Date.now();
 		govee.SetStreamingMode(true);
 	}
@@ -177,7 +184,7 @@ function MaintainStreaming(){
 
 /** FORK: also gives a way to recover a light that lost power without restarting SignalRGB. */
 export function onstreamReminderChanged(){
-	streamingStartDue = true;
+	streamingStartsLeft = StreamingStartRepeats;
 }
 
 /** FORK: how many times the shutdown color is sent. */
