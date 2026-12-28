@@ -117,6 +117,19 @@ check('1b manual IP check then scan gives one entry', u.list.length, 1);
 	check('3 multi-color light sends every LED in order', [calls.size, m.data.pt[5], m.data.pt.slice(6, 12)], [[[[13, 1]]], 13, [0, 0, 5, 1, 0, 5]]);
 	m = render('H6076', true, {LightingMode: 'Forced'});
 	check('3 forced color fills the light', [m.data.pt.slice(6, 9), m.data.pt.slice(45, 48)], [[1, 2, 3], [1, 2, 3]]);
+	// TV Mode keeps a light black, whatever the effect or Lighting Mode is.
+	const colors = msg => msg.data.pt.slice(6, 6 + 3 * msg.data.pt[5]);
+	check('5 TV Mode defaults to off', t.mod.ControllableParameters().find(p => p.property === 'tvMode')?.default, 'false');
+	check('5 light follows the effect when the setting is missing', colors(render('H1370', false)).some(c => c), true);
+	for (const mode of ['Canvas', 'Forced']) {
+		m = render('H1370', false, {tvMode: true, LightingMode: mode});
+		check(`5 TV Mode makes the whole fan black (${mode})`, [m.data.pt[5], colors(m).some(c => c)], [42, false]);
+	}
+	const power = sent.filter(x => x.cmd === 'turn').length;
+	globalThis.tvMode = false; sent.length = 0; t.mod.Render();
+	check('5 turning TV Mode off brings the light back', colors(sent.at(-1)).some(c => c), true);
+	check('5 TV Mode never sends an on/off command', [power, sent.filter(x => x.cmd === 'turn').length], [0, 0]);
+	delete globalThis.tvMode;
 	const multi = [...code.matchAll(/^\t(H\w+): \{([\s\S]*?)^\t\}/gm)].find(x => /usesSubDevices: true/.test(x[2]))[1];
 	render(multi, true);
 	check(`3 light made of pieces (${multi}) keeps its channels`, [calls.isController, calls.addChannel.length > 1, calls.leds], [[[true]], true, undefined]);
@@ -154,6 +167,8 @@ if (phase === '2') {
 	check('2 white defaults to 3200 K', [t.mod.ControllableParameters().find(p => p.property === 'shutdownKelvin').default, down(false, {shutdownKelvin: undefined})[1].colorTemInKelvin], ['3200', 3200]);
 	check('2 Black applies to sleep/shutdown only', [down(true, {sleepMode: 'Black'})[1], down(false, {sleepMode: 'Black'})[1]], [rgb(0, 0, 0), WHITE]);
 	check('2 Color uses Shutdown Color', down(true, {shutdownMode: 'Color'})[1], rgb(255, 136, 0));
+	check('5 light still turns white on quit and PC shutdown in TV Mode', [down(false, {tvMode: true}).at(-1), down(true, {tvMode: true}).at(-1)], [WHITE, WHITE]);
+	delete globalThis.tvMode;
 	check('2 turn-off setting still turns off', down(false, {TurnOffOnShutdown: true})[1], {cmd: 'turn', data: {value: 0}});
 
 	// ---- Blink every 40 seconds. Runs Render against a fake clock and lists when streaming was started.

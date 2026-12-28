@@ -20,6 +20,8 @@ affiliated with SignalRGB or Govee.
   strip has a Segment Count setting (24 to start), as do other variable-length and unknown lights.
 - **H6076 floor lamp corrected.** It has 14 segments, not 68, so effects now cover the whole lamp.
   Rotate it 90 degrees clockwise on the layout to stand it up.
+- **TV Mode.** A per-light switch that keeps the light black until you turn it off. The On Shutdown
+  setting still applies.
 - **No timed "start streaming" command.** The official add-on sends it every 40 seconds, which can make a
   light blink. It is now off by default. If a light freezes, or loses power while SignalRGB is running,
   change its Streaming Reminder setting.

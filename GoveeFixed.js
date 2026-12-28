@@ -1,7 +1,7 @@
 import udp from "@SignalRGB/udp";
 // Fork of https://gitlab.com/signalrgb/govee at 439d7bf. Local changes are marked FORK.
 export function Name() { return "Govee (Fixed)"; }
-export function Version() { return "1.0.8"; }
+export function Version() { return "1.0.9"; }
 export function Type() { return "network"; }
 export function Publisher() { return "Community fork"; }
 export function Size() { return [22, 1]; }
@@ -19,10 +19,12 @@ protocolSelect:readonly
 blendSegments:readonly
 segmentCount:readonly
 streamReminder:readonly
+tvMode:readonly
 */
 export function ControllableParameters() {
 	return [
-		// FORK: shutdownMode, shutdownKelvin and sleepMode are new.
+		// FORK: tvMode, shutdownMode, shutdownKelvin and sleepMode are new.
+		{property:"tvMode", group:"lighting", label:"TV Mode", description: "Keeps this light black until you turn it off again. On Shutdown still applies when SignalRGB or the PC shuts down", type:"boolean", default:"false"},
 		{property:"shutdownMode", group:"lighting", label:"On Shutdown", description: "What the light is left showing when SignalRGB or the PC shuts down. White uses the temperature below, Color uses Shutdown Color", type:"combobox", values:["White", "Color"], default:"White"},
 		{property:"shutdownKelvin", group:"lighting", label:"Shutdown White (Kelvin)", description: "Lower is warmer. Only used when On Shutdown is White", type:"number", min:"2000", max:"9000", step:"100", default:"3200"},
 		{property:"sleepMode", group:"lighting", label:"On Sleep or PC Shutdown", description: "SignalRGB reports sleep and PC shutdown the same way, so this covers both", type:"combobox", values:["Same as On Shutdown", "Black"], default:"Same as On Shutdown"},
@@ -160,7 +162,8 @@ export function Render(){
 	renderCount++;
 
 	if(streamingStartsLeft === 0){
-		govee.SendRGB();
+		// FORK: TV Mode sends black instead of switching the light off, so a fan isn't stopped with it.
+		govee.SendRGB(typeof tvMode !== "undefined" && tvMode ? "#000000" : undefined);
 	}
 
 	device.pause(10);
